@@ -160,7 +160,7 @@ void InvalidationTracker::HandleMemoryProtectionNotification(uint64_t Address, u
     const bool HasExec = ProtHasExec(Prot);
     const bool EffectiveExec = IsExecutableProtLocked(Prot);
     const bool EffectiveRWX = EffectiveExec && ProtIsWritable(Prot);
-    if (EffectiveExec && !EffectiveRWX) {
+    if (EffectiveExec && !EffectiveRWX && !(Prot & PAGE_GUARD)) {
       const auto XQuery = XIntervals.Query(ProtInterval.Offset);
       if (XQuery.Enclosed && XQuery.Interval.End >= ProtInterval.End && !RWXIntervals.Intersect(ProtInterval)) {
         const bool WantDEPPromoted = DEPDisabled && !HasExec;
