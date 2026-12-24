@@ -67,4 +67,8 @@ bool TryEnableAPFLG();
 // companion Unix library.
 bool DisableAPFLG();
 
+// Reads Linux-emulated ARM64 ID_AA64* / CTR_EL0 / MIDR_EL1 registers directly via
+// the companion Unix library when running under Wine.
+bool GetCPUFeatureRegisters(FEXUnixLib_CPUFeatureRegisters* Out);
+
 } // namespace FEX::Windows::UnixLib

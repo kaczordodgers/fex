@@ -299,4 +299,13 @@ bool DisableAPFLG() {
   return Call(FEXUnixLibFunctions::SetAPFLGControl, &Args) == STATUS_SUCCESS;
 }
 
+bool GetCPUFeatureRegisters(FEXUnixLib_CPUFeatureRegisters* Out) {
+  if (!Out || !SupportsFunction(FEXUnixLibFunctions::GetCPUFeatureRegisters)) {
+    return false;
+  }
+
+  *Out = {};
+  return Call(FEXUnixLibFunctions::GetCPUFeatureRegisters, Out) == STATUS_SUCCESS;
+}
+
 } // namespace FEX::Windows::UnixLib
