@@ -1643,6 +1643,11 @@ public:
     return InvalidationTracker->QueryExecutableRange(Address);
   }
 
+  bool IsGuestRangeReadOnly(FEXCore::Core::InternalThreadState* Thread, uint64_t Address, uint64_t Size, uint64_t CodeAddress = 0,
+                            bool* SameImageSection = nullptr) override {
+    return InvalidationTracker->IsRangeReadOnly(Address, Size, CodeAddress, SameImageSection);
+  }
+
   void PreCompile() override {
     ProcessPendingCrossProcessEmulatorWork();
   }
