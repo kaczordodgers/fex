@@ -696,12 +696,24 @@ struct OpHandlers<IR::OP_F80BCDSTORE> {
     ScopedSoftFloatState State {FCW, Frame};
     bool Negative = Src1.Top.Sign;
 
+    // An exponent without the integer bit is a format that x87 doesn't support. The conversion below would take its value.
+    const bool Unsupported = Src1.Top.Exponent != 0 && !(Src1.Significand >> 63);
+
     Src1 = X80SoftFloat::FRNDINT(&State.State, Src1);
 
     // Clear the Sign bit
     Src1.Top.Sign = 0;
 
     uint64_t Tmp = Src1.ToI64(&State.State);
+
+    // The result has 18 digits. Infinities, NaNs and values that don't fit in 64 bits are 2^63 here, which is more.
+    constexpr uint64_t BCDLimit = 1'000'000'000'000'000'000ULL;
+    if (Unsupported || Tmp >= BCDLimit) {
+      State.State.exceptionFlags |= softfloat_flag_invalid;
+      // The packed BCD indefinite has the same encoding as the default NaN.
+      return X80SoftFloat(1, 0x7FFF, 0xC000000000000000ULL);
+    }
+
     X80SoftFloat Rv;
     uint8_t* BCD = reinterpret_cast<uint8_t*>(&Rv);
 

@@ -86,15 +86,7 @@ fld tword [rel .data_11]
 fbstp [rel .res_data_11]
 movups xmm11, [rel .res_data_11]
 
-; Values that generate Invalicating floating point operation exception
-; -inf
-; +inf
-; Negative value too large for destination format
-; Positive value too large for destination format
-; NaN
-; On IA the indefinite BCD result is still stored to memory
-
-; XXX: We don't support IA on this
+; invalid_fbstp.asm tests the values that don't have a BCD encoding
 
 hlt
 
