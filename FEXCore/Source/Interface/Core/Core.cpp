@@ -881,6 +881,15 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
       Thread->OpDispatcher->StartNewBlock();
       Thread->OpDispatcher->SetGuestBlock({Block.DecodedInstructions, Block.NumInstructions});
 
+      const FEXCore::Frontend::Decoder::SwitchJumpTable* BlockSwitchTable = nullptr;
+      if (Block.NumInstructions != 0 && !BlockInfo->SwitchTables.empty()) {
+        if (auto SwitchIt = BlockInfo->SwitchTables.find(Block.DecodedInstructions[Block.NumInstructions - 1].PC);
+            SwitchIt != BlockInfo->SwitchTables.end()) {
+          BlockSwitchTable = &SwitchIt->second;
+        }
+      }
+      Thread->OpDispatcher->SetBlockSwitchTable(BlockSwitchTable);
+
       const uint64_t InstsInBlock = Block.NumInstructions;
       if (InstsInBlock == 0) {
         // Special case for an empty instruction block.
@@ -1046,6 +1055,9 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
             }
 
             Thread->OpDispatcher->SetForceTSO(ForceTSO);
+            if (BlockSwitchTable && InstAddress == BlockSwitchTable->LoadPC) {
+              Thread->OpDispatcher->CaptureSwitchOperands();
+            }
             std::invoke(Fn, Thread->OpDispatcher, DecodedInfo);
             if (Thread->OpDispatcher->HadDecodeFailure()) {
               HadDispatchError = true;
