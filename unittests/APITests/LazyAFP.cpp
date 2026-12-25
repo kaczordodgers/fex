@@ -374,16 +374,23 @@ TEST_CASE("LazyAFP - Per-block amortization and multi-block shared cold stub") {
     CHECK(CountContaining(Lines, LoadGuard) == 1);
     CHECK(CountContaining(Lines, "msr fpcr, x0") == 1);
 
-    // The loop jumps to where the cold stub resumes, which is behind the check.
-    const auto LoopIdx = FindFirstContaining(Lines, "b.ne ");
+    // The loop is 2x-unrolled into Guard -> Unrolled -> Epilogue; LazyAFP hoists the single check
+    // before Guard so the cold stub resumes ahead of both backedges (neither re-enters the check).
+    const auto LoadIdx = FindFirstContaining(Lines, LoadGuard);
+    const auto UnrolledBackIdx = FindFirstContaining(Lines, "cbnz ");
+    const auto EpilogueBackIdx = FindFirstContaining(Lines, "b.ne ");
     const auto MsrIdx = FindFirstContaining(Lines, "msr fpcr, x0");
-    REQUIRE((LoopIdx && MsrIdx && *MsrIdx + 1 < Lines.size()));
-    const auto Target = [&](size_t Idx) {
-      const auto Pos = Lines[Idx].find("(addr ");
+    REQUIRE((LoadIdx && UnrolledBackIdx && EpilogueBackIdx && MsrIdx && *MsrIdx + 1 < Lines.size()));
+    CHECK(*LoadIdx < *UnrolledBackIdx);
+    CHECK(*UnrolledBackIdx < *EpilogueBackIdx);
+    const auto TargetAddr = [&](size_t Idx) -> uint64_t {
+      const auto Pos = Lines[Idx].find("(addr 0x");
       REQUIRE(Pos != fextl::string::npos);
-      return std::string(Lines[Idx].substr(Pos).c_str());
+      return std::strtoull(Lines[Idx].c_str() + Pos + 6, nullptr, 16);
     };
-    CHECK(Target(*LoopIdx) == Target(*MsrIdx + 1));
+    const uint64_t ResumeAddr = TargetAddr(*MsrIdx + 1);
+    CHECK(TargetAddr(*UnrolledBackIdx) >= ResumeAddr);
+    CHECK(TargetAddr(*EpilogueBackIdx) >= ResumeAddr);
   }
 
   SECTION("Forward-CFG propagation elides redundant AFP guards in dominated FP blocks") {

@@ -1,0 +1,192 @@
+{
+  "Features": {
+    "Bitness": 64,
+    "EnabledHostFeatures": [
+      "FLAGM",
+      "FLAGM2"
+    ],
+    "DisabledHostFeatures": [
+      "SVE128",
+      "SVE256",
+      "AFP",
+      "CSSC",
+      "APFLG"
+    ]
+  },
+  "Comment": [
+    "Verifies 2x unrolling and dead-flag elimination for counted single-block self-loops."
+  ],
+  "Instructions": {
+    "dec rcx; jnz array sum": {
+      "x86InstructionCount": 6,
+      "ExpectedInstructionCount": 22,
+      "x86Insts": [
+        "xor eax, eax",
+        ".loop: add rax, [rdi]",
+        "add rdi, 8",
+        "dec rcx",
+        "jnz .loop",
+        "nop"
+      ],
+      "ExpectedArm64ASM": [
+        "mov w4, #0x0",
+        "cmp x7, #0x3 (3)",
+        "b.lo #+0x2c",
+        "ldr x20, [x11]",
+        "add x4, x4, x20",
+        "add x11, x11, #0x8 (8)",
+        "sub x7, x7, #0x1 (1)",
+        "ldr x20, [x11]",
+        "add x4, x4, x20",
+        "add x11, x11, #0x8 (8)",
+        "sub x7, x7, #0x1 (1)",
+        "cmp x7, #0x3 (3)",
+        "b.hs #-0x24",
+        "ldr x20, [x11]",
+        "add x4, x4, x20",
+        "adds x11, x11, #0x8 (8)",
+        "cset x20, lo",
+        "subs x26, x7, #0x1 (1)",
+        "rmif x20, #63, #nzCv",
+        "mov x27, x7",
+        "mov x7, x26",
+        "b.ne #-0x20"
+      ]
+    },
+    "add rcx, 1; cmp rcx, rdx; jb array sum": {
+      "x86InstructionCount": 6,
+      "ExpectedInstructionCount": 19,
+      "x86Insts": [
+        "xor eax, eax",
+        ".loop: add rax, [rdi + rcx*8]",
+        "add rcx, 1",
+        "cmp rcx, rdx",
+        "jb .loop",
+        "nop"
+      ],
+      "ExpectedArm64ASM": [
+        "mov w4, #0x0",
+        "subs x20, x5, x7",
+        "ccmp x20, #2, #nzcv, hs",
+        "b.ls #+0x28",
+        "ldr x20, [x11, x7, sxtx #3]",
+        "add x4, x4, x20",
+        "add x7, x7, #0x1 (1)",
+        "ldr x20, [x11, x7, sxtx #3]",
+        "add x4, x4, x20",
+        "add x7, x7, #0x1 (1)",
+        "subs x20, x5, x7",
+        "ccmp x20, #2, #nzcv, hs",
+        "b.hi #-0x20",
+        "ldr x20, [x11, x7, sxtx #3]",
+        "add x4, x4, x20",
+        "add x7, x7, #0x1 (1)",
+        "eor x27, x7, x5",
+        "subs x26, x7, x5",
+        "b.lo #-0x14"
+      ]
+    },
+    "add rcx, 4; cmp rcx, 100; jb constant bound": {
+      "x86InstructionCount": 6,
+      "ExpectedInstructionCount": 14,
+      "x86Insts": [
+        "xor eax, eax",
+        ".loop: add rax, rcx",
+        "add rcx, 4",
+        "cmp rcx, 100",
+        "jb .loop",
+        "nop"
+      ],
+      "ExpectedArm64ASM": [
+        "mov w4, #0x0",
+        "cmp x7, #0x5c (92)",
+        "b.hs #+0x1c",
+        "add x4, x4, x7",
+        "add x7, x7, #0x4 (4)",
+        "add x4, x4, x7",
+        "add x7, x7, #0x4 (4)",
+        "cmp x7, #0x5c (92)",
+        "b.lo #-0x14",
+        "add x4, x4, x7",
+        "add x7, x7, #0x4 (4)",
+        "subs x26, x7, #0x64 (100)",
+        "mov x27, x7",
+        "b.lo #-0x10"
+      ]
+    },
+    "sub rcx, 1; cmp rcx, rdx; ja countdown": {
+      "x86InstructionCount": 6,
+      "ExpectedInstructionCount": 16,
+      "x86Insts": [
+        "xor eax, eax",
+        ".loop: add rax, rcx",
+        "sub rcx, 1",
+        "cmp rcx, rdx",
+        "ja .loop",
+        "nop"
+      ],
+      "ExpectedArm64ASM": [
+        "mov w4, #0x0",
+        "subs x20, x7, x5",
+        "ccmp x20, #2, #nzcv, hs",
+        "b.ls #+0x20",
+        "add x4, x4, x7",
+        "sub x7, x7, #0x1 (1)",
+        "add x4, x4, x7",
+        "sub x7, x7, #0x1 (1)",
+        "subs x20, x7, x5",
+        "ccmp x20, #2, #nzcv, hs",
+        "b.hi #-0x18",
+        "add x4, x4, x7",
+        "sub x7, x7, #0x1 (1)",
+        "eor x27, x7, x5",
+        "subs x26, x7, x5",
+        "b.hi #-0x10"
+      ]
+    },
+    "adc + dec rcx; jnz carry-preserving zero-flag-clobber guard": {
+      "x86InstructionCount": 6,
+      "ExpectedInstructionCount": 30,
+      "x86Insts": [
+        "clc",
+        ".loop: adc rax, [rdi]",
+        "add rdi, 8",
+        "dec rcx",
+        "jnz .loop",
+        "nop"
+      ],
+      "ExpectedArm64ASM": [
+        "mov w20, #0x1",
+        "rmif x20, #63, #nzCv",
+        "lsr x20, x7, #2",
+        "cbz x20, #+0x44",
+        "ldr x20, [x11]",
+        "cfinv",
+        "adc x4, x4, x20",
+        "adds x11, x11, #0x8 (8)",
+        "cset x20, lo",
+        "sub x7, x7, #0x1 (1)",
+        "rmif x20, #63, #nzCv",
+        "ldr x20, [x11]",
+        "cfinv",
+        "adc x4, x4, x20",
+        "adds x11, x11, #0x8 (8)",
+        "cset x20, lo",
+        "sub x7, x7, #0x1 (1)",
+        "rmif x20, #63, #nzCv",
+        "lsr x20, x7, #2",
+        "cbnz x20, #-0x3c",
+        "ldr x20, [x11]",
+        "cfinv",
+        "adc x4, x4, x20",
+        "adds x11, x11, #0x8 (8)",
+        "cset x20, lo",
+        "subs x26, x7, #0x1 (1)",
+        "rmif x20, #63, #nzCv",
+        "mov x27, x7",
+        "mov x7, x26",
+        "b.ne #-0x24"
+      ]
+    }
+  }
+}
