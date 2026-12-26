@@ -1595,6 +1595,75 @@ TEST_CASE("DiskCache - the target of a branch is on a page of the block") {
   FEXCore::Config::Shutdown();
 }
 
+// The translated code has the targets of the switch in it.
+TEST_CASE("DiskCache - the table of a switch is compared, and its page belongs to the block") {
+  constexpr uint64_t PageSize = FEXCore::Utils::FEX_PAGE_SIZE;
+  TempDir Dir;
+  SetupConfig(Dir, 1ULL << 30);
+  FEXCore::Config::Set(FEXCore::Config::CONFIG_MULTIBLOCK, "1");
+  {
+    Process P;
+    FEXCore::ExecutableFileInfo File;
+    File.FileId = 0x1234;
+    P.SyscallHandler.File = &File;
+    P.SyscallHandler.FileBegin = P.RIP(0);
+    P.SyscallHandler.FileEnd = P.RIP(0) + Process::CodeSize;
+    constexpr std::array<uint8_t, 24> GuestCode {
+      0x83, 0xFF, 0x03,                // cmp edi, 3
+      0x77, 0x3B,                      // ja 0x40
+      0x48, 0x8D, 0x15, 0,    0, 0, 0, // lea rdx, [rip + Table]
+      0x89, 0xFF,                      // mov edi, edi
+      0x48, 0x63, 0x04, 0xBA,          // movsxd rax, dword [rdx + rdi * 4]
+      0x48, 0x01, 0xD0,                // add rax, rdx
+      0xFF, 0xE0,                      // jmp rax
+      0xCC,
+    };
+    constexpr uint32_t LeaDisp = 8, LeaEnd = 12, Cases = 0x40;
+    // Two tables with other orders of the cases. The code uses the first one.
+    constexpr uint32_t Table = PageSize + 0x100, OtherTable = Table + 0x20;
+    memcpy(P.Code, GuestCode.data(), GuestCode.size());
+    const auto UseTable = [&](uint32_t Offset) {
+      const uint32_t Disp = Offset - LeaEnd;
+      memcpy(P.Code + LeaDisp, &Disp, sizeof(Disp));
+    };
+    const auto SetEntry = [&](uint32_t Offset, uint32_t Entry, uint32_t Case) {
+      const int32_t Target = int32_t(Cases + Case * Process::BlockStride) - int32_t(Offset);
+      memcpy(P.Code + Offset + Entry * sizeof(Target), &Target, sizeof(Target));
+    };
+    for (uint32_t i = 0; i < 4; ++i) {
+      SetEntry(Table, i, i);
+      SetEntry(OtherTable, i, 3 - i);
+    }
+    UseTable(Table);
+
+    const auto Lookup = [&] {
+      std::shared_lock Lock(P.CTX->GetCodeInvalidationMutex());
+      P.Thread->FrontendDecoder->SetupDecodeInstructionsAtEntry(P.Thread, P.RIP(0), 0, true, true);
+      const FEXCore::ExecutableFileSectionInfo Region {File, P.RIP(0), P.RIP(0), P.RIP(0) + Process::CodeSize};
+      std::optional<uint64_t> Key;
+      return P.Impl->DiskCache.Lookup(P.Thread, Region, P.RIP(0), Key);
+    };
+    REQUIRE_FALSE(Lookup());
+    REQUIRE(P.Impl->CompileBlock(P.Thread->CurrentFrame, P.RIP(0)) != 0);
+    // The cases were translated together with the jump.
+    REQUIRE(P.Thread->FrontendDecoder->GetDecodedBlockInfo()->SwitchTables.size() == 1);
+    P.Reopen();
+
+    const auto Hit = Lookup();
+    REQUIRE(Hit);
+    const uint64_t Pages[] {P.RIP(0), P.RIP(0) + PageSize};
+    CHECK(std::ranges::equal(Hit->GuestPages, Pages));
+
+    SetEntry(Table, 1, 2);
+    CHECK_FALSE(Lookup());
+    SetEntry(Table, 1, 1);
+    CHECK(Lookup());
+    UseTable(OtherTable);
+    CHECK_FALSE(Lookup());
+  }
+  FEXCore::Config::Shutdown();
+}
+
 // A lookup reuses the hash of the guest's code for the next candidate if that compares the same bytes. Such a block can still end elsewhere.
 TEST_CASE("DiskCache - candidates that compare the same bytes have their own pages") {
   constexpr uint64_t PageSize = FEXCore::Utils::FEX_PAGE_SIZE;

@@ -2024,9 +2024,14 @@ namespace DiskCache {
           CurEndExtent = SubBlock.Entry + SubBlock.Size;
         }
       }
+      // The targets of a switch are in the translated code, and the fields in front of the jump say where its table is and what it's
+      // relative to. So these are compared as well. The decoder has given its instruction buffer back by now, so this goes by address.
+      const bool EndsWithSwitch = std::ranges::any_of(DecodedBlockInfo->SwitchTables, [&SubBlock](const auto& Table) {
+        return Table.first >= SubBlock.Entry && Table.first < SubBlock.Entry + SubBlock.Size;
+      });
       // split extents according to data masks as well
       for (auto& Mask : SubBlock.DataMasks) {
-        if (Mask.Type == Frontend::Decoder::DataMaskType::NOP || DataMasksConsumed.Contains(Mask.FieldAddress)) {
+        if (!EndsWithSwitch && (Mask.Type == Frontend::Decoder::DataMaskType::NOP || DataMasksConsumed.Contains(Mask.FieldAddress))) {
           if (Mask.FieldAddress > CurStartExtent) {
             ExactGuestCodeExtents.push_back(CurStartExtent - GuestRIP);
             ExactGuestCodeExtents.push_back(Mask.FieldAddress - CurStartExtent);
@@ -2047,9 +2052,9 @@ namespace DiskCache {
       ExactGuestCodeExtents.push_back(GuestCode.size());
     }
 
-    if (!DecodedBlockInfo->InlinedLeaves.empty()) {
+    if (!DecodedBlockInfo->InlinedLeaves.empty() || !DecodedBlockInfo->SwitchTables.empty()) {
       fextl::vector<std::pair<uint32_t, uint32_t>> Intervals;
-      Intervals.reserve(ExactGuestCodeExtents.size() / 2 + DecodedBlockInfo->InlinedLeaves.size() * 2);
+      Intervals.reserve(ExactGuestCodeExtents.size() / 2 + DecodedBlockInfo->InlinedLeaves.size() * 2 + DecodedBlockInfo->SwitchTables.size());
       for (uint32_t i = 0; i < ExactGuestCodeExtents.size(); i += 2) {
         if (ExactGuestCodeExtents[i + 1] != 0) {
           Intervals.emplace_back(ExactGuestCodeExtents[i], ExactGuestCodeExtents[i] + ExactGuestCodeExtents[i + 1]);
@@ -2068,6 +2073,14 @@ namespace DiskCache {
           Intervals.emplace_back(static_cast<uint32_t>(Leaf.TailTargetRIP - GuestRIP),
                                  static_cast<uint32_t>(Leaf.TailTargetRIP + Leaf.TailSize - GuestRIP));
         }
+      }
+      for (const auto& [JmpPC, Table] : DecodedBlockInfo->SwitchTables) {
+        // Only tables of 32-bit offsets behind the entry point are stored, see TryDiscoverSwitchJumpTable.
+        const uint64_t TableEnd = Table.TableAddr + Table.Count * sizeof(uint32_t);
+        if (Table.TableAddr < GuestRIP || TableEnd > GuestRIP + GuestCode.size()) {
+          return false;
+        }
+        Intervals.emplace_back(static_cast<uint32_t>(Table.TableAddr - GuestRIP), static_cast<uint32_t>(TableEnd - GuestRIP));
       }
       std::sort(Intervals.begin(), Intervals.end());
       ExactGuestCodeExtents.clear();
