@@ -135,6 +135,9 @@ bool InvalidationTracker::IsRangeReadOnly(uint64_t Address, uint64_t Size, uint6
   }
 
   bool AllSameImage = HasCodeImage;
+  // Query under the lock, like LearnExecutableViewLocked: a protection change looks for the range under it after changing the pages. So
+  // either the query sees the change, or the change sees the range.
+  std::unique_lock Lock(IntervalsLock);
   const uint64_t End = Address + Size;
   uint64_t Cur = Address;
   while (Cur < End) {
@@ -159,17 +162,14 @@ bool InvalidationTracker::IsRangeReadOnly(uint64_t Address, uint64_t Size, uint6
     Cur = std::min(RegionEnd, End);
   }
 
-  {
-    std::unique_lock Lock(IntervalsLock);
-    // Reject trapped RWX or inline-SMC pages whose host protection may temporarily look read-only.
-    if (RWXIntervals.Intersect(TableRange) || InlineSMCIntervals.Intersect(TableRange) ||
-        (UnmappingSection.End != UnmappingSection.Offset && TableRange.Offset < UnmappingSection.End && TableRange.End > UnmappingSection.Offset)) {
-      return false;
-    }
-    const auto XQuery = XIntervals.Query(TableRange.Offset);
-    if (!XQuery.Enclosed || XQuery.Interval.End < TableRange.End) {
-      ReadOnlyTableIntervals.Insert(TableRange);
-    }
+  // Reject trapped RWX or inline-SMC pages whose host protection may temporarily look read-only.
+  if (RWXIntervals.Intersect(TableRange) || InlineSMCIntervals.Intersect(TableRange) ||
+      (UnmappingSection.End != UnmappingSection.Offset && TableRange.Offset < UnmappingSection.End && TableRange.End > UnmappingSection.Offset)) {
+    return false;
+  }
+  const auto XQuery = XIntervals.Query(TableRange.Offset);
+  if (!XQuery.Enclosed || XQuery.Interval.End < TableRange.End) {
+    ReadOnlyTableIntervals.Insert(TableRange);
   }
 
   if (SameImageSection) {
