@@ -1953,6 +1953,9 @@ void Dispatcher::EmitF64Sin() {
 
   // Fallback path.
   (void)Bind(&Fallback);
+  // Give the fallback the guest's flags, the checks above have changed NZCV.
+  ldr(TMP1.W(), STATE.R(), offsetof(FEXCore::Core::CpuStateFrame, State.flags[24]));
+  msr(ARMEmitter::SystemRegister::NZCV, TMP1);
   LoadVectorPair(ARMEmitter::VReg::v4, ARMEmitter::VReg::v5, ARMEmitter::Reg::rsp, 32);
   LoadVectorPairPostIndex(ARMEmitter::VReg::v2, ARMEmitter::VReg::v3, ARMEmitter::Reg::rsp, 64);
   str<ARMEmitter::IndexType::PRE>(ARMEmitter::XReg::lr, ARMEmitter::Reg::rsp, -16);
@@ -2075,6 +2078,9 @@ void Dispatcher::EmitF64Cos() {
 
   // Fallback path.
   (void)Bind(&Fallback);
+  // Give the fallback the guest's flags, the checks above have changed NZCV.
+  ldr(TMP1.W(), STATE.R(), offsetof(FEXCore::Core::CpuStateFrame, State.flags[24]));
+  msr(ARMEmitter::SystemRegister::NZCV, TMP1);
   ldr<ARMEmitter::IndexType::POST>(ARMEmitter::QReg::q2, ARMEmitter::Reg::rsp, 16);
   str<ARMEmitter::IndexType::PRE>(ARMEmitter::XReg::lr, ARMEmitter::Reg::rsp, -16);
   ldr(TMP1, STATE_PTR(CpuStateFrame, Pointers.FallbackHandlerPointers[FEXCore::Core::OPINDEX_F64COS].ABIHandler));
@@ -2216,6 +2222,9 @@ void Dispatcher::EmitF64Tan() {
 
   // Fallback path.
   (void)Bind(&Fallback);
+  // Give the fallback the guest's flags, the checks above have changed NZCV.
+  ldr(TMP1.W(), STATE.R(), offsetof(FEXCore::Core::CpuStateFrame, State.flags[24]));
+  msr(ARMEmitter::SystemRegister::NZCV, TMP1);
   ldr<ARMEmitter::IndexType::POST>(ARMEmitter::QReg::q2, ARMEmitter::Reg::rsp, 16);
   str<ARMEmitter::IndexType::PRE>(ARMEmitter::XReg::lr, ARMEmitter::Reg::rsp, -16);
   ldr(TMP1, STATE_PTR(CpuStateFrame, Pointers.FallbackHandlerPointers[FEXCore::Core::OPINDEX_F64TAN].ABIHandler));
@@ -2294,6 +2303,9 @@ void Dispatcher::EmitF64Scale() {
 
   // Fallback path.
   (void)Bind(&Fallback);
+  // Give the fallback the guest's flags, the checks above have changed NZCV.
+  ldr(TMP1.W(), STATE.R(), offsetof(FEXCore::Core::CpuStateFrame, State.flags[24]));
+  msr(ARMEmitter::SystemRegister::NZCV, TMP1);
   str<ARMEmitter::IndexType::PRE>(ARMEmitter::XReg::lr, ARMEmitter::Reg::rsp, -16);
   ldr(TMP1, STATE_PTR(CpuStateFrame, Pointers.FallbackHandlerPointers[FEXCore::Core::OPINDEX_F64SCALE].ABIHandler));
   ldr(TMP4, STATE_PTR(CpuStateFrame, Pointers.FallbackHandlerPointers[FEXCore::Core::OPINDEX_F64SCALE].Func));
@@ -2387,6 +2399,9 @@ void Dispatcher::EmitF64F2XM1() {
 
   // Fallback path.
   (void)Bind(&Fallback);
+  // Give the fallback the guest's flags, the checks above have changed NZCV.
+  ldr(TMP1.W(), STATE.R(), offsetof(FEXCore::Core::CpuStateFrame, State.flags[24]));
+  msr(ARMEmitter::SystemRegister::NZCV, TMP1);
   ldr<ARMEmitter::IndexType::POST>(ARMEmitter::QReg::q2, ARMEmitter::Reg::rsp, 16);
   str<ARMEmitter::IndexType::PRE>(ARMEmitter::XReg::lr, ARMEmitter::Reg::rsp, -16);
   ldr(TMP1, STATE_PTR(CpuStateFrame, Pointers.FallbackHandlerPointers[FEXCore::Core::OPINDEX_F64F2XM1].ABIHandler));
@@ -3082,6 +3097,9 @@ void Dispatcher::EmitF64FPREM() {
   ret();
 
   (void)Bind(&Fallback);
+  // Give the fallback the guest's flags, the checks above have changed NZCV.
+  ldr(TMP1.W(), STATE.R(), offsetof(FEXCore::Core::CpuStateFrame, State.flags[24]));
+  msr(ARMEmitter::SystemRegister::NZCV, TMP1);
   fmov(ARMEmitter::Size::i64Bit, VTMP1.D(), TMP3);
   fmov(ARMEmitter::Size::i64Bit, VTMP2.D(), TMP4);
   ldr<ARMEmitter::IndexType::POST>(ARMEmitter::QReg::q2, ARMEmitter::Reg::rsp, 16);
@@ -3172,6 +3190,9 @@ void Dispatcher::EmitF64FPREM1() {
   ret();
 
   (void)Bind(&Fallback);
+  // Give the fallback the guest's flags, the checks above have changed NZCV.
+  ldr(TMP1.W(), STATE.R(), offsetof(FEXCore::Core::CpuStateFrame, State.flags[24]));
+  msr(ARMEmitter::SystemRegister::NZCV, TMP1);
   fmov(ARMEmitter::Size::i64Bit, VTMP1.D(), TMP3);
   fmov(ARMEmitter::Size::i64Bit, VTMP2.D(), TMP4);
   ldr<ARMEmitter::IndexType::POST>(ARMEmitter::QReg::q2, ARMEmitter::Reg::rsp, 16);
