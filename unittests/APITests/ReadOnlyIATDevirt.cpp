@@ -20,6 +20,7 @@
 #include <FEXCore/fextl/set.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #ifdef VIXL_SIMULATOR
 #include <aarch64/decoder-aarch64.h>
@@ -545,7 +546,7 @@ TEST_CASE("ReadOnlyIATDevirt - 64-bit FF 15 CALL and FF 25 JMP devirtualization"
     const auto* RoInfo = Env.Thread->FrontendDecoder->GetDecodedBlockInfo();
     REQUIRE(RoInfo != nullptr);
     REQUIRE(RoInfo->DevirtualizedBranches.contains(Env.CodeAddr(CallSiteOff)));
-    CHECK(RoInfo->DevirtualizedBranches.at(Env.CodeAddr(CallSiteOff)) == Env.CodeAddr(CalleeOff));
+    CHECK(RoInfo->DevirtualizedBranches.at(Env.CodeAddr(CallSiteOff)).TargetRIP == Env.CodeAddr(CalleeOff));
     CHECK(RoInfo->HasNonDiskCacheableInline);
     CHECK(Env.BlockTracksPage(Env.CodeAddr(CallSiteOff), Env.IatAddr(IatSlotOff)));
 
@@ -604,7 +605,7 @@ TEST_CASE("ReadOnlyIATDevirt - 64-bit FF 15 CALL and FF 25 JMP devirtualization"
     const auto* RoInfo = Env.Thread->FrontendDecoder->GetDecodedBlockInfo();
     REQUIRE(RoInfo != nullptr);
     REQUIRE(RoInfo->DevirtualizedBranches.contains(Env.CodeAddr(JmpSiteOff)));
-    CHECK(RoInfo->DevirtualizedBranches.at(Env.CodeAddr(JmpSiteOff)) == Env.CodeAddr(CalleeOff));
+    CHECK(RoInfo->DevirtualizedBranches.at(Env.CodeAddr(JmpSiteOff)).TargetRIP == Env.CodeAddr(CalleeOff));
     CHECK(RoInfo->HasNonDiskCacheableInline);
     CHECK(Env.BlockTracksPage(Env.CodeAddr(JmpSiteOff), Env.IatAddr(IatSlotOff)));
 
@@ -738,7 +739,7 @@ TEST_CASE("ReadOnlyIATDevirt - 32-bit [abs32] and SIB [disp32] FF 15 / FF 25 dev
     const auto* Info = Env.Thread->FrontendDecoder->GetDecodedBlockInfo();
     REQUIRE(Info != nullptr);
     REQUIRE(Info->DevirtualizedBranches.contains(Env.CodeAddr(Off)));
-    CHECK(Info->DevirtualizedBranches.at(Env.CodeAddr(Off)) == Env.CodeAddr(CalleeOff));
+    CHECK(Info->DevirtualizedBranches.at(Env.CodeAddr(Off)).TargetRIP == Env.CodeAddr(CalleeOff));
     CHECK(Info->HasNonDiskCacheableInline);
     CHECK(Env.BlockTracksPage(Env.CodeAddr(Off), Env.IatAddr(IatSlotOff)));
 #ifdef VIXL_DISASSEMBLER
@@ -896,9 +897,71 @@ TEST_CASE("ReadOnlyIATDevirt - Hotpatch via mprotect(RW) invalidates and execute
   REQUIRE(Env.CompileAt(CallSiteOff) != 0);
   const auto* UpdatedInfo = Env.Thread->FrontendDecoder->GetDecodedBlockInfo();
   REQUIRE(UpdatedInfo != nullptr);
-  CHECK(UpdatedInfo->DevirtualizedBranches.at(Env.CodeAddr(CallSiteOff)) == Env.CodeAddr(TargetBOff));
+  CHECK(UpdatedInfo->DevirtualizedBranches.at(Env.CodeAddr(CallSiteOff)).TargetRIP == Env.CodeAddr(TargetBOff));
 #endif
 }
+
+#ifdef VIXL_SIMULATOR
+TEST_CASE("ReadOnlyIATDevirt - A translation that is still running follows a changed slot") {
+  // When another thread changes the slot, a thread that is in the old translation goes on there, and can call again. Running that
+  // translation without dropping it first is the same for the code in it.
+  const bool Is64Bit = GENERATE(true, false);
+  IatTestEnv Env(Is64Bit);
+
+  constexpr size_t TargetAOff = 0x400;
+  constexpr size_t TargetBOff = 0x440;
+  constexpr size_t CallSiteOff = 0x100;
+  constexpr size_t JmpSiteOff = 0x140;
+  constexpr size_t IatSlotOff = 0x080;
+
+  // add eax, 0x1000; ret
+  Env.WriteCode(TargetAOff, {0x05, 0x00, 0x10, 0x00, 0x00, 0xC3});
+  // add eax, 0x2000; ret
+  Env.WriteCode(TargetBOff, {0x05, 0x00, 0x20, 0x00, 0x00, 0xC3});
+
+  const auto WriteBranch = [&](size_t SiteOff, uint8_t ModRM, std::initializer_list<uint8_t> After) {
+    std::vector<uint8_t> Code {0xFF, ModRM};
+    AppendU32(Code, static_cast<uint32_t>(Env.IatAddr(IatSlotOff) - (Is64Bit ? Env.CodeAddr(SiteOff + 6) : 0)));
+    Code.insert(Code.end(), After);
+    Env.WriteCodeVec(SiteOff, Code);
+  };
+  const auto WriteSlot = [&](size_t TargetOff) {
+    if (Is64Bit) {
+      Env.WriteIat64(IatSlotOff, Env.CodeAddr(TargetOff));
+    } else {
+      Env.WriteIat32(IatSlotOff, static_cast<uint32_t>(Env.CodeAddr(TargetOff)));
+    }
+  };
+  // call [slot]; add eax, 1; ret
+  WriteBranch(CallSiteOff, 0x15, {0x83, 0xC0, 0x01, 0xC3});
+  // jmp [slot]
+  WriteBranch(JmpSiteOff, 0x25, {});
+
+  WriteSlot(TargetAOff);
+  Env.SetIatProt(true);
+  for (const size_t SiteOff : {CallSiteOff, JmpSiteOff}) {
+    REQUIRE(Env.CompileAt(SiteOff) != 0);
+    REQUIRE(Env.Thread->FrontendDecoder->GetDecodedBlockInfo()->DevirtualizedBranches.contains(Env.CodeAddr(SiteOff)));
+  }
+
+  const auto Check = [&](uint64_t Added) {
+    // The second run has linked exits.
+    for (int i = 0; i < 2; ++i) {
+      const auto Call = Env.RunGuest(CallSiteOff, 0x10);
+      CHECK(Call.RAX == 0x11 + Added);
+      CHECK(Call.RSP == Call.ExpectedRSP);
+      const auto Jmp = Env.RunGuest(JmpSiteOff, 0x10);
+      CHECK(Jmp.RAX == 0x10 + Added);
+      CHECK(Jmp.RSP == Jmp.ExpectedRSP);
+    }
+  };
+  Check(0x1000);
+  WriteSlot(TargetBOff);
+  Check(0x2000);
+  WriteSlot(TargetAOff);
+  Check(0x1000);
+}
+#endif
 
 TEST_CASE("ReadOnlyIATDevirt - 1-hop ARM64EC .hexpthk FFS collapse verification") {
   constexpr uint64_t FfsAddr = 0x0000'0001'8001'0000ULL;

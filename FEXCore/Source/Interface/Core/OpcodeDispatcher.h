@@ -179,9 +179,7 @@ public:
     CapturedSwitchIndex = nullptr;
     CapturedSwitchBase = nullptr;
     CapturedSwitchBlock = nullptr;
-    HasBlockDevirtualizedBranch = false;
-    BlockDevirtualizedPC = 0;
-    BlockDevirtualizedTarget = 0;
+    ClearBlockDevirtualizedBranch();
   }
 
   // The guest instructions of the block that is dispatched next, for decisions that depend on what follows.
@@ -196,17 +194,26 @@ public:
     CapturedSwitchBlock = nullptr;
   }
 
-  void SetBlockDevirtualizedBranch(uint64_t BranchPC, uint64_t TargetRIP) {
+  void SetBlockDevirtualizedBranch(uint64_t BranchPC, uint64_t SlotValue, uint64_t TargetRIP) {
     HasBlockDevirtualizedBranch = true;
     BlockDevirtualizedPC = BranchPC;
+    BlockDevirtualizedSlotValue = SlotValue;
     BlockDevirtualizedTarget = TargetRIP;
   }
 
   void ClearBlockDevirtualizedBranch() {
     HasBlockDevirtualizedBranch = false;
     BlockDevirtualizedPC = 0;
+    BlockDevirtualizedSlotValue = 0;
     BlockDevirtualizedTarget = 0;
   }
+
+  // Ends the block with a check whether the slot of a devirtualized branch still holds the value from translation, and continues in the
+  // block where it does. Returns the block for the other case, which has to branch through the slot.
+  //
+  // Dropping the translation when the slot's page becomes writable isn't enough: a thread that is in it goes on there, and in a loop it
+  // can stay for any length of time. For code, x86 allows that up to the next serializing instruction. But the slot is data.
+  Ref CheckDevirtualizedSlot(FEXCore::X86Tables::DecodedOp Op);
 
   void CaptureSwitchOperands() {
     if (!CurrentBlockSwitchTable) {
@@ -2901,6 +2908,7 @@ private:
   Ref CapturedSwitchBlock {};
   bool HasBlockDevirtualizedBranch {};
   uint64_t BlockDevirtualizedPC {};
+  uint64_t BlockDevirtualizedSlotValue {};
   uint64_t BlockDevirtualizedTarget {};
 
   AddrBaseCache AddrCache {};

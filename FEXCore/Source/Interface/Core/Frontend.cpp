@@ -3400,6 +3400,7 @@ bool Decoder::TryDevirtualizeIndirectBranch(const uint8_t* BaseInstStream) {
     }
   };
   RecordRangePages(SlotAddr, PtrSize);
+  const uint64_t SlotValue = TargetRIP;
 
 #ifdef ARCHITECTURE_arm64ec
   // 1-hop ARM64EC `.hexpthk` FFS collapse: if the read-only IAT slot targets an unmodified
@@ -3434,7 +3435,7 @@ bool Decoder::TryDevirtualizeIndirectBranch(const uint8_t* BaseInstStream) {
   // Always disable DiskCache: IAT/GOT slots contain ASLR-dependent runtime target addresses.
   BlockInfo.HasNonDiskCacheableInline = true;
   BlockInfo.LastFoldedBranch = std::max(BlockInfo.LastFoldedBranch, DecodeInst->PC);
-  BlockInfo.DevirtualizedBranches.emplace(DecodeInst->PC, TargetRIP);
+  BlockInfo.DevirtualizedBranches.emplace(DecodeInst->PC, DecodedBlockInformation::DevirtualizedBranch {SlotValue, TargetRIP});
   return true;
 }
 

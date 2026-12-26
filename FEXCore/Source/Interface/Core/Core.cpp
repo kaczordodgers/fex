@@ -916,7 +916,7 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
         if (Block.NumInstructions != 0 && !BlockInfo->DevirtualizedBranches.empty()) [[unlikely]] {
           const uint64_t LastPC = Block.DecodedInstructions[Block.NumInstructions - 1].PC;
           if (auto DevirtIt = BlockInfo->DevirtualizedBranches.find(LastPC); DevirtIt != BlockInfo->DevirtualizedBranches.end()) {
-            OpDisp->SetBlockDevirtualizedBranch(LastPC, DevirtIt->second);
+            OpDisp->SetBlockDevirtualizedBranch(LastPC, DevirtIt->second.SlotValue, DevirtIt->second.TargetRIP);
           } else {
             OpDisp->ClearBlockDevirtualizedBranch();
           }

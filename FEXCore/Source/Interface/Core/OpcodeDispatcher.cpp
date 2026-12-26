@@ -565,26 +565,56 @@ void OpDispatchBuilder::CALLOp(OpcodeArgs) {
   }
 }
 
+Ref OpDispatchBuilder::CheckDevirtualizedSlot(OpcodeArgs) {
+  const auto Size = OpSizeFromSrc(Op);
+  Ref Difference = _Sub(Size, LoadSourceGPR(Op, Op->Src[0], Op->Flags), Constant(BlockDevirtualizedSlotValue));
+
+  auto CondJump_ = CondJump(Difference, CondClass::NEQ);
+  auto Unchanged = CreateNewCodeBlockAfter(GetCurrentBlock());
+  auto Changed = CreateNewCodeBlockAtEnd();
+  SetTrueJumpTarget(CondJump_, Changed);
+  SetFalseJumpTarget(CondJump_, Unchanged);
+
+  SetCurrentCodeBlock(Unchanged);
+  StartNewBlock();
+  StartGuestInstruction(Op->PC - Entry, true);
+  return Changed;
+}
+
 void OpDispatchBuilder::CALLAbsoluteOp(OpcodeArgs) {
   BlockSetRIP = true;
 
   const auto Size = OpSizeFromSrc(Op);
-  const bool IsDevirtualized = HasBlockDevirtualizedBranch && BlockDevirtualizedPC == Op->PC;
-  Ref JMPPCOffset = IsDevirtualized ? _InlineConstant(BlockDevirtualizedTarget) : LoadSourceGPR(Op, Op->Src[0], Op->Flags);
+  const auto Call = [&](Ref JMPPCOffset, Ref ReturnBlock) {
+    // Push the return address.
+    auto ConstantPC = GetRelocatedPC(Op);
+    Push(Size, ConstantPC);
 
-  // Push the return address.
-  auto ConstantPC = GetRelocatedPC(Op);
-  Push(Size, ConstantPC);
+    // Store the RIP
+    ExitFunction(JMPPCOffset, BranchHint::Call, ConstantPC, ReturnBlock);
+  };
 
-  // Store the RIP
   const uint64_t NextRIP = Op->PC + Op->InstSize;
-  ExitFunction(JMPPCOffset, BranchHint::Call, ConstantPC, [&]() {
-    auto CallReturnJumpTarget = JumpTargets.find(NextRIP);
-    if (CallReturnJumpTarget != JumpTargets.end() && CallReturnJumpTarget->second.IsEntryPoint) {
-      return CallReturnJumpTarget->second.BlockEntry;
-    }
-    return InvalidNode;
-  }());
+  Ref ReturnBlock = InvalidNode;
+  auto CallReturnJumpTarget = JumpTargets.find(NextRIP);
+  if (CallReturnJumpTarget != JumpTargets.end() && CallReturnJumpTarget->second.IsEntryPoint) {
+    ReturnBlock = CallReturnJumpTarget->second.BlockEntry;
+  }
+
+  if (HasBlockDevirtualizedBranch && BlockDevirtualizedPC == Op->PC) {
+    // Starting a block clears this.
+    const uint64_t Target = BlockDevirtualizedTarget;
+    Ref Changed = CheckDevirtualizedSlot(Op);
+    Call(_InlineConstant(Target), ReturnBlock);
+
+    SetCurrentCodeBlock(Changed);
+    StartNewBlock();
+    StartGuestInstruction(Op->PC - Entry, true);
+    // This translation is out of date, so don't return into it. That also keeps the return block right behind the direct call.
+    ReturnBlock = InvalidNode;
+  }
+
+  Call(LoadSourceGPR(Op, Op->Src[0], Op->Flags), ReturnBlock);
 }
 
 std::optional<CondClass> OpDispatchBuilder::DecodeNZCVCondition(uint8_t OP) {
@@ -1019,8 +1049,14 @@ void OpDispatchBuilder::JUMPAbsoluteOp(OpcodeArgs) {
   }
 
   if (HasBlockDevirtualizedBranch && BlockDevirtualizedPC == Op->PC) {
-    ExitFunction(_InlineConstant(BlockDevirtualizedTarget));
-    return;
+    // Starting a block clears this.
+    const uint64_t Target = BlockDevirtualizedTarget;
+    Ref Changed = CheckDevirtualizedSlot(Op);
+    ExitFunction(_InlineConstant(Target));
+
+    SetCurrentCodeBlock(Changed);
+    StartNewBlock();
+    StartGuestInstruction(Op->PC - Entry, true);
   }
 
   // This is just an unconditional jump
