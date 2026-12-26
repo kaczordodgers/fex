@@ -107,10 +107,10 @@ static void SetupSignals() {
 /**
  * @brief Deparents itself by forking and terminating the parent process.
  */
-static void DeparentSelf() {
-  auto SystemdEnv = getenv("INVOCATION_ID");
-  if (SystemdEnv) {
-    // If FEXServer was launched through systemd then don't deparent, otherwise systemd kills the entire server.
+static void DeparentSelf(bool StartedByProgram) {
+  // If FEXServer was launched through systemd then don't deparent, otherwise systemd kills the entire server.
+  // The variable alone doesn't say that: if the desktop session is a service, all programs in it inherit the variable.
+  if (!StartedByProgram && getenv("INVOCATION_ID")) {
     return;
   }
 
@@ -193,7 +193,7 @@ int main(int argc, char** argv, char** const envp) {
   }
 
   if (!Options.Foreground) {
-    DeparentSelf();
+    DeparentSelf(Options.StartedByProgram);
   }
 
   FEX::Config::LoadConfig({}, envp, FEX::ReadPortabilityInformation());

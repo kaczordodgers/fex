@@ -9,6 +9,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <fcntl.h>
@@ -136,6 +137,8 @@ public:
   std::filesystem::path Root;
   int Connection {-1};
   pid_t ServerPID {-1};
+  // If the program waits until it has no children left, after it has started FEXServer
+  bool WaitsForChildren {false};
 
   ServerTest() {
     char Template[] = "/tmp/fex-server-start-XXXXXX";
@@ -190,6 +193,8 @@ public:
       Quit.CloseWrite();
       Setup();
       if (FEXServerClient::StartServer((BinDirectory() / "FEX").c_str(), WatchFD) != -1) {
+        while (WaitsForChildren && (waitpid(-1, nullptr, 0) != -1 || errno == EINTR))
+          ;
         [[maybe_unused]] ssize_t Ignored = write(Started.Write, "ready", 5);
       }
       Started.CloseWrite();
@@ -340,6 +345,14 @@ TEST_CASE("FEXServerStart - FEXServer says that it can't mount the RootFS") {
   CHECK(Text.find("erofsfuse") != Text.npos);
   CHECK(Text.find("image.erofs") != Text.npos);
   CHECK(Text.find("terminate") == Text.npos);
+}
+
+TEST_CASE("FEXServerStart - FEXServer isn't a child of a program in a systemd session") {
+  ServerTest Test;
+  // FEXServer only ends after the program has ended. If it were a child of the program, the program would wait forever.
+  Test.WaitsForChildren = true;
+  Test.StartProgram([] { setenv("INVOCATION_ID", "1", 1); });
+  CHECK(Test.ServerAnswers());
 }
 
 TEST_CASE("FEXServerStart - FEXServer doesn't keep the files of the program") {
